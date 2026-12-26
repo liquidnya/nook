@@ -450,7 +450,8 @@ A guest application may hand its link back to the portal, for example through
 `xdg-open`. After the same link was given to the guest ten times within 30
 seconds, guest mode sends it to the host. In ask mode the dialog interrupts
 such a loop. The dialog percent-encodes everything but printable ASCII, and
-shortens long links around their host name.
+shortens long links around their host name. It remembers the last choice per
+desktop file name of the guest's application, not per scheme or display name.
 
 `nix = true` exposes a broker backed by the host daemon. Adding
 `homeManagerModules` also enables it for activation, even with `nix = false`;

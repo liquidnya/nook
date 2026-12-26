@@ -260,7 +260,8 @@ README, and check its default with
    a GTK 4 application. All should open in the guest's browser, and it should
    keep running after `systemctl --user restart sandbox-portals` in the guest.
 2. In ask mode, the dialog should show the link and name the browser. Choose
-   Host; the next link should start on Host, and a file dialog in ask mode
-   should not. Escape should open nothing.
+   Host; the next link for that browser should start on Host. A file dialog in
+   ask mode should not, nor a `mailto:` link that opens in another application.
+   Escape should open nothing.
 3. Remove the default application. Guest mode should open the host's browser
    and write a log entry; in ask mode Guest should be disabled.

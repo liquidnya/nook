@@ -5,7 +5,7 @@ use std::{
     env,
     ffi::OsStr,
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     thread,
     time::Duration,
@@ -37,33 +37,38 @@ impl Request {
             _ if multiple => "files",
             _ => "open",
         };
-        self.dialog(&program, operation, "nook-chooser-host", None)
+        self.dialog(
+            &program,
+            operation,
+            Some(Path::new("nook-chooser-host")),
+            None,
+        )
     }
 
-    /// Ask for one operation. `marker` remembers the choice, and a link comes
-    /// with the guest application that can open it, if there is one.
+    /// Ask for one operation. `marker`, a path in the runtime directory,
+    /// remembers the choice. Without one the guest can't be chosen. A link
+    /// comes with the name of the guest application that can open it, if any.
     pub(super) fn dialog(
         &self,
         program: &OsStr,
         operation: &str,
-        marker: &str,
-        link: Option<(&str, Option<&str>)>,
+        marker: Option<&Path>,
+        link: Option<(&str, &str)>,
     ) -> Result<Choice> {
-        let guest = !matches!(link, Some((_, None)));
         // The guest runtime directory survives a bridge restart, but is
         // private to one instance and disappears with its user session.
-        let marker = PathBuf::from(env::var("XDG_RUNTIME_DIR")?).join(marker);
-        let initial = if marker.is_file() || !guest {
-            "host"
-        } else {
-            "guest"
+        let runtime = PathBuf::from(env::var("XDG_RUNTIME_DIR")?);
+        let marker = marker.map(|marker| runtime.join(marker));
+        let initial = match &marker {
+            Some(marker) if !marker.is_file() => "guest",
+            _ => "host",
         };
         let mut dialog = Command::new(program);
         dialog
             .arg(env::var("NOOK_SANDBOX")?)
             .args([operation, initial]);
         if let Some((link, application)) = link {
-            dialog.args([link, application.unwrap_or_default()]);
+            dialog.args([link, application]);
         }
         let Some(output) = self.output(dialog.stdout(Stdio::piped()))? else {
             return Ok(Choice::Cancel);
@@ -78,11 +83,14 @@ impl Request {
             _ => return Err("invalid chooser response".into()),
         };
         // Without a guest application Host was the only place to choose.
-        if !guest {
+        let Some(marker) = marker else {
             return Ok(Choice::Host);
-        }
+        };
         let update = if host {
-            fs::File::create_new(marker).map(drop)
+            marker
+                .parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|()| fs::File::create_new(marker).map(drop))
         } else {
             fs::remove_file(marker)
         };

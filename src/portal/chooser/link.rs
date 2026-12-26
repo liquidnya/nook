@@ -6,6 +6,7 @@ use std::{
     ffi::OsString,
     fmt::Write as _,
     hash::{BuildHasher, RandomState},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -34,6 +35,15 @@ pub(super) struct Link {
 struct Application {
     entry: String,
     name: String,
+}
+
+impl Application {
+    /// Where the dialog remembers the choice for this application. The file
+    /// name stays the same when an update moves the entry. On its own in a
+    /// directory, it is always a valid name.
+    fn marker(&self) -> Option<PathBuf> {
+        Some(Path::new("nook-link-host").join(Path::new(&self.entry).file_name()?))
+    }
 }
 
 fn valid(scheme: &str) -> Option<String> {
@@ -107,11 +117,12 @@ impl Request {
         let application = application.unwrap_or_default();
         let choice = match &link.ask {
             Some(program) => {
-                let name = application.as_ref().map(|a| a.name.as_str());
+                let name = application.as_ref().map_or("", |a| &a.name);
+                let marker = application.as_ref().and_then(Application::marker);
                 self.dialog(
                     program,
                     "link",
-                    "nook-link-host",
+                    marker.as_deref(),
                     Some((&display(&link.uri), name)),
                 )
                 .unwrap_or_else(|error| {

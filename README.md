@@ -922,9 +922,12 @@ Nook looks up the default application for every link, so changes inside
 the sandbox apply at once. To see it, run
 `gio mime x-scheme-handler/https` in the sandbox. If there is none or it
 can't be started, the link opens on the host. An application that sends a
-link back to the portal over and over is stopped the same way. Ask shows the
-link and the application, and remembers your last choice separately from
-the one for files.
+link back to the portal over and over is stopped the same way.
+
+Ask shows the link and the application. Focus starts on Guest and follows
+your last explicit choice for that application until the instance stops. So
+web links that open in Firefox share one choice, and mail links that open in
+Thunderbird have their own.
 
 This covers links that programs send to the desktop portal, as `xdg-open`
 does and with it Chromium and Electron. Some programs start an application

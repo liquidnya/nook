@@ -344,7 +344,8 @@ def check_links():
     owner = client.get_name_owner(desktop)
     asked = args.links == "ask"
     prompts = root / "prompts"
-    focus = "guest"
+    # The remembered choice for each desktop file name.
+    focus = {}
     log = root / "STATE_HOME/nook/portals.log"
 
     def logged(text):
@@ -359,11 +360,11 @@ def check_links():
         choice="guest",
         shown=None,
         app="Browser",
+        entry="/apps/browser.desktop",
         started=(),
         **options,
     ):
         """Open one link. `started` are failed launches before the host."""
-        nonlocal focus
         answer(choice)
         start = len(calls)
         launched = len(launches())
@@ -378,14 +379,15 @@ def check_links():
         expected = list(started)
         if side == "guest":
             token = options.get("activation_token", "unset")
-            expected = [f"/apps/browser.desktop {token} {uri}"]
+            expected = [f"{entry} {token} {uri}"]
         assert launches()[launched:] == expected, launches()
         if asked:
-            initial = focus if app else "host"
+            application = Path(entry).name
+            initial = focus.get(application, "guest") if app else "host"
             asks += f"dev|link|{initial}|{shown or uri}|{app}\n"
             assert prompts.read_text() == asks, prompts.read_text()
             if choice in ("guest", "host") and app:
-                focus = choice
+                focus[application] = choice
 
     opens("https://guest.example/a?b=c#d", activation_token="token")
     opens("https://guest.example/")
@@ -400,6 +402,7 @@ def check_links():
         "mailto:a@host.example",
         side="host",
         app="Broken",
+        entry="/apps/broken.desktop",
         started=["/apps/broken.desktop unset mailto:a@host.example"],
     )
     assert logged("/apps/broken.desktop: launch failed"), log.read_text()
@@ -441,6 +444,18 @@ def check_links():
     # Files follow their own option and remember their own choice.
     if asked:
         opens("https://host.example/", side="host", choice="host")
+        # Two schemes of one application share a choice, even if its entry
+        # moves. Others keep their own, even with the same display name.
+        opens("tel:1", entry="/apps/phone.desktop")
+        browser = {"entry": "/moved/browser.desktop"}
+        opens("http://guest.example/", **browser)
+        long = f"/apps/{'l' * 247}.desktop"
+        opens("tel:2", side="host", choice="host", entry="/apps/phone.desktop")
+        opens("long:1", side="host", choice="host", entry=long)
+        opens("https://guest.example/")
+        opens("tel:3", entry="/apps/phone.desktop")
+        opens("long:2", entry=long)
+        opens("http://host.example/", side="host", choice="host", **browser)
         answer("guest")
     start = len(calls)
     options = {"handle_token": "file"}
@@ -482,7 +497,7 @@ def check_links():
     if asked:
         wait(lambda: held.exists())
         (root / "release").touch()
-        focus = "guest"
+        focus["browser.desktop"] = "guest"
     wait(lambda: len(launches()) > launched)
     assert launches()[launched:] == [
         "/apps/browser.desktop unset https://guest.example/left"
@@ -542,6 +557,9 @@ if args.links:
     script.write_text(f"""#!/bin/sh
 case "$1 $2" in
     "find https") printf '/apps/browser.desktop\\0Browser\\0' ;;
+    "find http") printf '/moved/browser.desktop\\0Browser\\0' ;;
+    "find tel") printf '/apps/phone.desktop\\0Browser\\0' ;;
+    "find long") printf '/apps/{"l" * 247}.desktop\\0Browser\\0' ;;
     "find mailto") printf '/apps/broken.desktop\\0Broken\\0' ;;
     "find badlookup") exit 3 ;;
     "find "*) ;;

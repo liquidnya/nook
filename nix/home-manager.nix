@@ -1172,13 +1172,13 @@ let
                   With portals enabled, open links in the host's applications
                   or in the guest's default application for their scheme. In
                   ask mode a dialog shows each link and offers Guest, Host and
-                  Cancel. It remembers the last explicit choice for this
-                  instance's session, separately from fileChooser. Guest and
-                  ask modes use the guest session bus even with hostSessionBus
-                  enabled. If the guest has no application for a link or it
-                  can't be started, the link opens on the host and the reason
-                  is logged like fileChooser's. Local files and directories
-                  opened through the portal always go to the host.
+                  Cancel. It remembers the last explicit choice for each guest
+                  application for this instance's session. Guest and ask modes
+                  use the guest session bus even with hostSessionBus enabled.
+                  If the guest has no application for a link or it can't be
+                  started, the link opens on the host and the reason is logged
+                  like fileChooser's. Local files and directories opened
+                  through the portal always go to the host.
                 '';
               };
               options.enable = lib.mkOption {
