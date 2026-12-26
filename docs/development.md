@@ -248,3 +248,19 @@ For a KDE host, check the selected backend in the host session separately.
    guest backend opens. Leave only the missing backend and check for the
    host picker and a log entry. Cancelling a working guest picker must
    never open the host picker. Repeat with both `hostSessionBus` values.
+
+### Checking links on a desktop
+
+Set `portals.openUri` in a disposable sandbox with a browser, as in the
+README, and check its default with
+`nk launch dev --join -- gio mime x-scheme-handler/https`.
+
+1. In guest mode, run `nk launch dev --join -- xdg-open https://example.org`
+   with the guest's browser closed, then open. Click a link in an Electron and
+   a GTK 4 application. All should open in the guest's browser, and it should
+   keep running after `systemctl --user restart sandbox-portals` in the guest.
+2. In ask mode, the dialog should show the link and name the browser. Choose
+   Host; the next link should start on Host, and a file dialog in ask mode
+   should not. Escape should open nothing.
+3. Remove the default application. Guest mode should open the host's browser
+   and write a log entry; in ask mode Guest should be disabled.

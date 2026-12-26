@@ -897,12 +897,49 @@ each request. Enter confirms the focused button and Escape cancels.
 Focus starts on Guest and follows your last explicit choice until the
 instance stops. Only this mode installs the GTK dialog helper.
 
-Guest and Ask use the guest session bus for applications. If
-`hostSessionBus = true;`, the filtered host bus remains available at
-`unix:path=/run/host/session-bus` for explicit connections. Applications
-looking for the host keyring on their default bus may need host mode.
-If no guest picker starts, Nook opens the host picker and logs the failure
-in the guest at `$XDG_STATE_HOME/nook/portals.log` (normally
+`portals.openUri` decides where links open and also defaults to `"host"`.
+Use `"guest"` for the sandbox's own default application, or `"ask"` to
+choose Guest, Host or Cancel for each link. For example, this opens links
+in the sandbox's Firefox:
+
+```nix
+portals = {
+  enable = true;
+  openUri = "guest";
+};
+packages = [ pkgs.firefox ];
+nixosModules = [
+  {
+    xdg.mime.defaultApplications = {
+      "x-scheme-handler/http" = "firefox.desktop";
+      "x-scheme-handler/https" = "firefox.desktop";
+    };
+  }
+];
+```
+
+Nook looks up the default application for every link, so changes inside
+the sandbox apply at once. To see it, run
+`gio mime x-scheme-handler/https` in the sandbox. If there is none or it
+can't be started, the link opens on the host. An application that sends a
+link back to the portal over and over is stopped the same way. Ask shows the
+link and the application, and remembers your last choice separately from
+the one for files.
+
+This covers links that programs send to the desktop portal, as `xdg-open`
+does and with it Chromium and Electron. Some programs start an application
+themselves: those using GLib for it, such as Firefox and GTK 3 applications,
+open the sandbox's default application in every mode if there is one, and many
+terminal programs run `$BROWSER` if it is set. Files and folders that
+programs pass to the portal's OpenURI interface still open on the host.
+
+Guest and Ask, for files or links, use the guest session bus for
+applications. If `hostSessionBus = true;`, the filtered host bus remains
+available at `unix:path=/run/host/session-bus` for explicit connections.
+Applications looking for the host keyring on their default bus may need host
+mode. If no guest picker starts, Nook opens the host picker. It logs such
+failures, and those of links, in the guest at
+`$XDG_STATE_HOME/nook/portals.log` (normally
 `~/.local/state/nook/portals.log`). Cancel stops the request.
 
 Host appearance settings are inherited separately by default. Disable
