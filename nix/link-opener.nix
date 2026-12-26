@@ -26,6 +26,7 @@ let
         #include <gio/gdesktopappinfo.h>
         #include <gio/gio.h>
         #include <stdio.h>
+        #include <string.h>
 
         static int find(const char *scheme) {
           GAppInfo *info = g_app_info_get_default_for_uri_scheme(scheme);
@@ -39,6 +40,51 @@ let
           return 0;
         }
 
+        struct launch {
+          GMainLoop *loop;
+          gboolean launched;
+          GError *error;
+        };
+
+        static void on_launched(GObject *info, GAsyncResult *result, gpointer data) {
+          struct launch *launch = data;
+          // After a timeout the application still has the link and may open it.
+          launch->launched =
+              g_app_info_launch_uris_finish(G_APP_INFO(info), result, &launch->error) ||
+              g_error_matches(launch->error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT);
+          g_main_loop_quit(launch->loop);
+        }
+
+        // Start a D-Bus activatable application without its link. A link sent
+        // along is lost if we give up waiting on dbus-daemon, but still opens on
+        // dbus-broker. This way it was not sent, so it can open elsewhere.
+        static gboolean start(GDesktopAppInfo *info, const char *entry, GError **error) {
+          if (!g_desktop_app_info_get_boolean(info, G_KEY_FILE_DESKTOP_KEY_DBUS_ACTIVATABLE))
+            return TRUE;
+          char *name = g_path_get_basename(entry);
+          if (g_str_has_suffix(name, ".desktop"))
+            name[strlen(name) - strlen(".desktop")] = 0;
+          GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+          gboolean started = TRUE;
+          // Otherwise GLib runs the entry's command.
+          if (bus != NULL && g_dbus_is_name(name)) {
+            GVariant *reply = g_dbus_connection_call_sync(
+                bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                "StartServiceByName", g_variant_new("(su)", name, 0), NULL,
+                G_DBUS_CALL_FLAGS_NONE, 60 * 1000, NULL, error);
+            started = reply != NULL;
+            g_clear_pointer(&reply, g_variant_unref);
+            // It may run already without a service file. The launch will tell.
+            if (g_error_matches(*error, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN)) {
+              g_clear_error(error);
+              started = TRUE;
+            }
+          }
+          g_clear_object(&bus);
+          g_free(name);
+          return started;
+        }
+
         static int open_link(const char *entry, char *link) {
           GDesktopAppInfo *info = g_desktop_app_info_new_from_filename(entry);
           if (info == NULL) {
@@ -46,20 +92,19 @@ let
             return 1;
           }
           GList links = { link, NULL, NULL };
-          GError *error = NULL;
-          gboolean launched = g_app_info_launch_uris(G_APP_INFO(info), &links, NULL, &error);
-          if (!launched) {
-            g_printerr("nook: cannot launch %s: %s\n", entry, error->message);
-            g_error_free(error);
+          struct launch launch = { g_main_loop_new(NULL, FALSE), FALSE, NULL };
+          if (start(info, entry, &launch.error)) {
+            // Unlike the synchronous call, this reports errors from D-Bus.
+            g_app_info_launch_uris_async(G_APP_INFO(info), &links, NULL, NULL, on_launched, &launch);
+            g_main_loop_run(launch.loop);
           }
-          // GLib only queues D-Bus activation. Send it before exiting.
-          GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
-          if (bus != NULL) {
-            g_dbus_connection_flush_sync(bus, NULL, NULL);
-            g_object_unref(bus);
+          if (launch.error != NULL) {
+            g_printerr("nook: %s: %s\n", entry, launch.error->message);
+            g_error_free(launch.error);
           }
+          g_main_loop_unref(launch.loop);
           g_object_unref(info);
-          return launched ? 0 : 1;
+          return launch.launched ? 0 : 1;
         }
 
         int main(int argc, char **argv) {

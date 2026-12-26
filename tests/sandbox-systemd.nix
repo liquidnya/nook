@@ -87,6 +87,25 @@ let
     echo "$1" >> "$HOME/loops"
     exec xdg-open "$1"
   '';
+  dbusLinkApp = "${portalPython}/bin/python3 ${./sandbox-dbus-link-app.py}";
+  # GLib only calls the entry's name on the bus and never runs its command.
+  guestDbusHandler =
+    name: scheme:
+    pkgs.makeDesktopItem {
+      name = "org.example.${name}";
+      desktopName = name;
+      noDisplay = true;
+      exec = "false";
+      dbusActivatable = true;
+      mimeTypes = [ "x-scheme-handler/${scheme}" ];
+    };
+  guestDbusService =
+    name: exec:
+    pkgs.writeTextDir "share/dbus-1/services/org.example.${name}.service" ''
+      [D-BUS Service]
+      Name=org.example.${name}
+      Exec=${exec}
+    '';
   linkHandlers = [
     guestBrowser
     (guestLinkHandler "browser" "https" "guest-browser" false)
@@ -96,8 +115,15 @@ let
     (guestLinkHandler "loop" "loop" "${guestLoop}" false)
     # There is no terminal to start it in.
     (guestLinkHandler "broken" "broken" "guest-browser" true)
+    (guestDbusHandler "Slow" "slow")
+    (guestDbusService "Slow" "${dbusLinkApp} org.example.Slow")
+    (guestDbusHandler "Failing" "failing")
+    (guestDbusService "Failing" "${pkgs.coreutils}/bin/false")
+    # Without a service file it has to run already.
+    (guestDbusHandler "Running" "running")
+    (pkgs.writeShellScriptBin "guest-running" "exec ${dbusLinkApp} org.example.Running")
   ];
-  linkGuest = openUri: hostSessionBus: {
+  linkGuest = openUri: hostSessionBus: dbus: {
     inherit hostSessionBus;
     audio = false;
     network = false;
@@ -112,6 +138,7 @@ let
         # GVfs rewrites links that pass through a GFile.
         environment.sessionVariables.GIO_EXTRA_MODULES = [ "${pkgs.gvfs}/lib/gio/modules" ];
         services.dbus.packages = [ pkgs.gvfs ];
+        services.dbus.implementation = dbus;
       }
       (
         { lib, ... }:
@@ -141,6 +168,9 @@ let
       "x-scheme-handler/hostonly"
       "x-scheme-handler/loop"
       "x-scheme-handler/broken"
+      "x-scheme-handler/slow"
+      "x-scheme-handler/failing"
+      "x-scheme-handler/running"
     ];
   };
   qtPortalCheck =
@@ -653,9 +683,9 @@ pkgs.testers.runNixOSTest {
           }
         ];
       };
-      programs.nook.sandboxes.links = linkGuest "guest" false;
-      programs.nook.sandboxes.linksbus = linkGuest "guest" true;
-      programs.nook.sandboxes.asklinks = linkGuest "ask" false;
+      programs.nook.sandboxes.links = linkGuest "guest" false "broker";
+      programs.nook.sandboxes.linksbus = linkGuest "guest" true "dbus";
+      programs.nook.sandboxes.asklinks = linkGuest "ask" false "broker";
       programs.nook.sandboxes.guest = guestChooser "guest" false;
       programs.nook.sandboxes.guestbus = guestChooser "guest" true;
       programs.nook.sandboxes.ask = guestChooser "ask" false;

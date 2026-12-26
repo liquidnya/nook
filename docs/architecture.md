@@ -438,8 +438,23 @@ entry like `nk launch` does, in a scope of its own. The link is always a single 
 caller goes along unless the application is started through D-Bus. The caller's
 parent window and its request for an application chooser don't reach guest
 applications. `xdg-open` disconnects before the link is open, so only Close
-ends such a request. Nook sees whether an application started, not whether it
-opened the link.
+ends such a request.
+
+Nook sees whether an application started, not whether it opened the link. Most
+applications are commands, and starting one is enough. For a D-Bus activatable
+application, the bridge first has the bus start it, without the link, and
+sends the link once it runs:
+
+- If it doesn't start within 60 seconds, or the bus reports an error, the link
+  opens on the host. The application never got it, so it can't open twice.
+- An error in reply to the link, or an application that exits without a reply,
+  also sends the link to the host.
+- Without any reply for 25 seconds, the link counts as open, since the
+  application may still get to it.
+
+The caller gets its response after that. Other requests don't wait for it.
+Closing the request while the application starts drops the link; once the
+application has the link, closing no longer stops it.
 
 Everything else on the interface keeps going to the host: `file:` links, which
 the host refuses as before, and `OpenFile` and `OpenDirectory`. `SchemeSupported`

@@ -696,7 +696,7 @@ try:
             f"launch {profile} -- timeout 60 python3 {GUEST_CLIENT} {profile} {PORTAL_CLIENT}"
         )
         cli(f"stop {profile}")
-    for profile in ("links", "linksbus"):
+    for profile, daemon in (("links", "dbus-broker-lau"), ("linksbus", "dbus-daemon")):
         links = "https://example.invalid/a?b=1&c=%20#d", "mailto:token@example.invalid?subject=x"
         opened = cli(
             f"launch {profile} -- bash -euc "
@@ -720,6 +720,17 @@ try:
                 xdg-open broken:{profile} >&2
                 xdg-open loop:{profile} >&2
                 count ~/loops 10
+                # D-Bus applications get their link, whichever bus starts them.
+                cat "/proc/$(systemctl --user show -P MainPID dbus.service)/comm"
+                touch ~/dbus-links
+                xdg-open slow:{profile} >&2
+                count ~/dbus-links 1
+                xdg-open failing:{profile} >&2
+                guest-running >&2 &
+                gdbus wait --session --timeout 30 org.example.Running
+                xdg-open running:{profile} >&2
+                count ~/dbus-links 2
+                cat ~/dbus-links
             """)
         )
         bus = "unix:path=/run/user/1000/bus"
@@ -728,12 +739,15 @@ try:
             f"{links[1]}|{bus}|test-token",
             "1",
             "1",
+            daemon,
+            f"org.example.Slow|slow:{profile}",
+            f"org.example.Running|running:{profile}",
         ], opened
-        for scheme in ("hostonly", "broken", "loop"):
+        for scheme in ("hostonly", "broken", "loop", "failing"):
             machine.wait_until_succeeds(
                 as_owner(f"grep -Fx {scheme}:{profile} ~/portal-uris"), timeout=60
             )
-        broken, *logged = sorted(
+        broken, failing, *logged = sorted(
             cli(
                 f"launch {profile} --join -- bash -ec 'wc -l < ~/loops; cat ~/.local/state/nook/portals.log'"
             ).splitlines()
@@ -741,6 +755,9 @@ try:
         assert broken.endswith(
             "/guest-broken.desktop: launch failed: exit status: 1, trying host"
         ), broken
+        assert failing.endswith(
+            "/org.example.Failing.desktop: launch failed: exit status: 1, trying host"
+        ), failing
         assert logged == [
             "10",
             "loop link: the same link came back 10 times",
@@ -775,7 +792,9 @@ try:
     cli("stop asklinks")
     # The other links never reached the host.
     machine.fail(
-        as_owner("grep -E 'example.invalid/(a[?]|ask-cancel|ask-guest)' ~/portal-uris")
+        as_owner(
+            "grep -E '^(slow|running):|example.invalid/(a[?]|ask-cancel|ask-guest)' ~/portal-uris"
+        )
     )
     cli(
         "launch no-portals -- bash -ec 'test ! -e /run/host/portal-bus; test ! -e /run/host/doc; ! systemctl --user is-active --quiet sandbox-portals.service; ! dbus-send --session --print-reply --dest=org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.DBus.Peer.Ping'"

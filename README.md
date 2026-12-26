@@ -921,8 +921,9 @@ nixosModules = [
 Nook looks up the default application for every link, so changes inside
 the sandbox apply at once. To see it, run
 `gio mime x-scheme-handler/https` in the sandbox. If there is none or it
-can't be started, the link opens on the host. An application that sends a
-link back to the portal over and over is stopped the same way.
+can't be started, the link opens on the host. Applications that D-Bus starts
+have a minute for that. A link that an application sends back to the portal
+over and over ends up on the host too.
 
 Ask shows the link and the application. Focus starts on Guest and follows
 your last explicit choice for that application until the instance stops. So

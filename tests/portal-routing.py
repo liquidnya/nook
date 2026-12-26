@@ -4,6 +4,7 @@ Requires dbus-run-session, dbus-python and PyGObject. No desktop required.
 """
 
 import argparse
+import itertools
 import os
 import subprocess
 import sys
@@ -308,8 +309,11 @@ def call_portal(connection, interface, method, signature, *arguments):
     return results[0][0]
 
 
+tokens = itertools.count()
+
+
 def open_uri(uri, connection=client, **options):
-    token = f"link_{len(calls)}_{len(launches())}_{len(responses)}"
+    token = f"link_{next(tokens)}"
     options = dict(options, handle_token=token)
     path = (
         portal
@@ -481,6 +485,9 @@ def check_links():
     else:
         raise AssertionError("another peer closed the request")
     process = Path("/proc", held.read_text().strip())
+    if not asked:
+        # An application that is slow to start doesn't hold up other links.
+        opens("https://guest.example/meanwhile")
     assert process.exists()
     client.call_blocking(owner, handle, request, "Close", "", (), timeout=2)
     wait(lambda: not process.exists())
