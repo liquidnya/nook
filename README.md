@@ -183,6 +183,22 @@ unwanted. These examples keep app data in each profile's own home. Moving an
 existing installation's data requires copying it or adding an explicit mount.
 Zotero's Connector port can be published by only one instance at a time.
 
+Each `guiEntryPoint` installs a command and a desktop entry on the host. The
+command is named after the executable unless `guiName` is set, and the desktop
+entry after the command unless `desktopFile` is set. Two sandboxes cannot share
+either name, so give a second sandbox with the same application its own:
+
+```nix
+programs.nook.sandboxes.zotero-work = {
+  packages = [ pkgs.zotero ];
+  guiEntryPoint = "/bin/zotero";
+  guiName = "zotero-work"; # Also names its entry zotero-work.desktop.
+};
+```
+
+The application has no desktop file of that name, so Nook generates a basic
+entry for it, with a generic icon.
+
 Keep your existing `home.stateVersion` setting; if this is a new Home Manager
 configuration, set it before rebuilding. Activate the complete NixOS
 configuration, then launch a profile:

@@ -1049,11 +1049,22 @@ let
         guiName = lib.mkOption {
           type = types.nullOr types.str;
           default = null;
+          description = ''
+            Name of the host command that launches `guiEntryPoint`. Defaults to
+            the file name of `guiEntryPoint`. Every sandbox with a
+            `guiEntryPoint` needs its own name, and it cannot be one of Nook's
+            commands, such as `nk` or `nk-<profile>`.
+          '';
         };
         desktopFile = lib.mkOption {
           type = types.nullOr types.str;
           default = null;
-          description = "Upstream desktop filename to preserve for window matching; a basic entry is generated if unavailable.";
+          description = ''
+            Upstream desktop filename to preserve for window matching; a basic
+            entry is generated if unavailable. Defaults to the launcher's name
+            (see `guiName`) with `.desktop` appended. Every sandbox with a
+            `guiEntryPoint` needs its own filename.
+          '';
         };
         desktopNameSuffix = lib.mkOption {
           type = types.str;
@@ -1363,6 +1374,43 @@ let
       builtins.baseNameOf (if c.guiEntryPoint == null then name else c.guiEntryPoint);
   desktopFileFor =
     name: c: if c.desktopFile != null then c.desktopFile else "${guiNameFor name c}.desktop";
+  # Commands the launcher package installs besides the GUI launchers.
+  nookCommands = [
+    "nk"
+    "sandbox"
+  ]
+  ++ lib.concatMap (name: [
+    "nk-${name}"
+    "sandbox-${name}"
+  ]) (lib.attrNames cfg);
+  # All launchers share one output, where a repeated name would silently open
+  # another sandbox. The first sandbox of each clash reports it.
+  launcherAssertions =
+    name: sandbox:
+    let
+      guiName = guiNameFor name sandbox;
+      desktopFile = desktopFileFor name sandbox;
+      sharing =
+        nameFor: value:
+        lib.attrNames (lib.filterAttrs (other: c: c.guiEntryPoint != null && nameFor other c == value) cfg);
+      sameGuiName = sharing guiNameFor guiName;
+      sameDesktopFile = sharing desktopFileFor desktopFile;
+      unique = names: lib.length names == 1 || lib.head names != name;
+    in
+    [
+      {
+        assertion = sandbox.guiEntryPoint != null -> !(lib.elem guiName nookCommands);
+        message = "programs.nook.sandboxes.${name} would install its launcher as ${guiName}, which is one of Nook's own commands. Set programs.nook.sandboxes.${name}.guiName to another name.";
+      }
+      {
+        assertion = sandbox.guiEntryPoint != null -> unique sameGuiName;
+        message = "The sandboxes ${lib.concatStringsSep ", " sameGuiName} would install their launchers under the same name: ${guiName}. Set programs.nook.sandboxes.<name>.guiName to give each its own name.";
+      }
+      {
+        assertion = sandbox.guiEntryPoint != null -> unique sameDesktopFile;
+        message = "The sandboxes ${lib.concatStringsSep ", " sameDesktopFile} would install their desktop entries under the same name: ${desktopFile}. Set programs.nook.sandboxes.<name>.desktopFile to give each its own name; it defaults to the launcher's name with .desktop appended.";
+      }
+    ];
   catalog = pkgs.linkFarm "sandbox-profiles" (
     lib.mapAttrsToList (name: c: {
       inherit name;
@@ -1624,6 +1672,7 @@ in
               message = "programs.nook.sandboxes.${name}.exportDesktopEntries requires a persistent main home.";
             }
           ]
+          ++ launcherAssertions name sandbox
         ) cfg
       );
       home.packages = lib.mkIf (cfg != { }) [ wrapper ];
