@@ -193,11 +193,16 @@ programs.nook.sandboxes.zotero-work = {
   packages = [ pkgs.zotero ];
   guiEntryPoint = "/bin/zotero";
   guiName = "zotero-work"; # Also names its entry zotero-work.desktop.
+  desktopNameSuffix = " (work)"; # Shown as "Zotero (work)".
 };
 ```
 
-The application has no desktop file of that name, so Nook generates a basic
-entry for it, with a generic icon.
+The new entry is a copy of the application's own, with its icon, categories and
+link types. It does not claim the application's windows, since the desktop could
+not tell which of the two sandboxes they belong to. Such a window may be shown
+and grouped under the entry with the original name, or without an icon if there
+is none. If Nook cannot tell which desktop file belongs to `guiEntryPoint`, it
+generates a basic entry with a generic icon.
 
 Keep your existing `home.stateVersion` setting; if this is a new Home Manager
 configuration, set it before rebuilding. Activate the complete NixOS

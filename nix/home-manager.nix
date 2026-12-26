@@ -1060,10 +1060,13 @@ let
           type = types.nullOr types.str;
           default = null;
           description = ''
-            Upstream desktop filename to preserve for window matching; a basic
-            entry is generated if unavailable. Defaults to the launcher's name
-            (see `guiName`) with `.desktop` appended. Every sandbox with a
-            `guiEntryPoint` needs its own filename.
+            Upstream desktop filename to preserve for window matching.
+            Defaults to the launcher's name (see `guiName`) with `.desktop`
+            appended. Every sandbox with a `guiEntryPoint` needs its own
+            filename. If the application has no desktop file of this name, its
+            own one is copied without its window class: the one named after
+            `guiEntryPoint`, or else the only one that runs it. Without such a
+            file, a basic entry is generated.
           '';
         };
         desktopNameSuffix = lib.mkOption {
@@ -1483,11 +1486,17 @@ let
                 # the upstream desktop ID for window matching; its Exec becomes
                 # the single sandbox launch command, and upstream desktop actions
                 # are dropped (their nested Exec lines would bypass the
-                # sandbox).
+                # sandbox). An application without an entry of that ID keeps
+                # its own entry under the new one, and is still launched by its
+                # original ID. The copy claims no window class: the same
+                # application elsewhere may have the original entry.
                 destination="$out/share/applications/${desktop}"
                 if [ -f "${c._appData}/share/applications/${desktop}" ]; then
                   guestCommand="${c._desktopLauncher} ${desktop}"
                   cp "${c._appData}/share/applications/${desktop}" "$destination"
+                elif original=$(bash ${./find-desktop-entry.sh} "${c._appData}/share/applications" ${lib.escapeShellArg (baseNameOf c.guiEntryPoint)}); then
+                  guestCommand="${c._desktopLauncher} $(printf %q "$original")"
+                  sed '/^StartupWMClass[ \t]*=/d' "${c._appData}/share/applications/$original" > "$destination"
                 else
                   guestCommand="${c._applicationScope} /etc/profiles/per-user/${homeConfig.home.username}/bin/${baseNameOf c.guiEntryPoint}"
                   cp "${fallbackDesktop}/share/applications/${desktop}" "$destination"
