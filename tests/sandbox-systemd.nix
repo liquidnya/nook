@@ -63,6 +63,71 @@ let
       )
     ];
   };
+  # The guest's own handlers: one that works, one that hands links straight
+  # back to xdg-open, and one that can't start.
+  guestLinkHandler =
+    name: scheme: exec: terminal:
+    pkgs.makeDesktopItem {
+      inherit terminal;
+      name = "guest-${name}";
+      desktopName = "Guest ${name}";
+      noDisplay = true;
+      exec = "${exec} %u";
+      mimeTypes = [ "x-scheme-handler/${scheme}" ];
+    };
+  # A relative Exec only starts with the PATH of sandbox commands.
+  guestBrowser = pkgs.writeShellScriptBin "guest-browser" ''
+    # Nothing of the bridge's own environment may reach it.
+    ! env | grep -E '^(NOOK_(LINK|ASK|SANDBOX|GUEST)|RUST_BACKTRACE)' || exit 1
+    printf '%s|%s|%s\n' "$1" "$DBUS_SESSION_BUS_ADDRESS" "''${XDG_ACTIVATION_TOKEN-unset}" >> "$HOME/links"
+    # Stay, as a browser does, to show that the bridge doesn't stop it.
+    exec sleep infinity
+  '';
+  guestLoop = pkgs.writeShellScript "guest-loop" ''
+    echo "$1" >> "$HOME/loops"
+    exec xdg-open "$1"
+  '';
+  linkHandlers = [
+    guestBrowser
+    (guestLinkHandler "browser" "https" "guest-browser" false)
+    (guestLinkHandler "mail" "mailto" "guest-browser" false)
+    # Only the configured default may open links.
+    (guestLinkHandler "another" "https" "false" false)
+    (guestLinkHandler "loop" "loop" "${guestLoop}" false)
+    # There is no terminal to start it in.
+    (guestLinkHandler "broken" "broken" "guest-browser" true)
+  ];
+  linkGuest = openUri: hostSessionBus: {
+    inherit hostSessionBus;
+    audio = false;
+    network = false;
+    packages = [ portalPython ] ++ linkHandlers;
+    portals = {
+      enable = true;
+      inherit openUri;
+    };
+    nixosModules = [
+      {
+        xdg.mime.defaultApplications."x-scheme-handler/https" = "guest-browser.desktop";
+        # GVfs rewrites links that pass through a GFile.
+        environment.sessionVariables.GIO_EXTRA_MODULES = [ "${pkgs.gvfs}/lib/gio/modules" ];
+        services.dbus.packages = [ pkgs.gvfs ];
+      }
+      (
+        { lib, ... }:
+        lib.mkIf (openUri == "ask") {
+          systemd.user.services.sandbox-portals.environment.NOOK_ASK_LINK = lib.mkForce (
+            toString (
+              pkgs.writeShellScript "answer-link" ''
+                (IFS='|'; echo "$*") >> "$HOME/prompts"
+                cat "$HOME/answer"
+              ''
+            )
+          );
+        }
+      )
+    ];
+  };
   urlHandler = pkgs.makeDesktopItem {
     name = "sandbox-url-test";
     desktopName = "Sandbox URL test";
@@ -73,6 +138,9 @@ let
     mimeTypes = [
       "x-scheme-handler/https"
       "x-scheme-handler/http"
+      "x-scheme-handler/hostonly"
+      "x-scheme-handler/loop"
+      "x-scheme-handler/broken"
     ];
   };
   qtPortalCheck =
@@ -226,6 +294,7 @@ pkgs.testers.runNixOSTest {
         check = {
           environment.NOOK_TEST_REVISION = pkgs.lib.mkForce "updated";
           portals.fileChooser = "guest";
+          portals.openUri = "guest";
           homeManagerModules = [
             {
               home.file.reload-version.text = "updated\n";
@@ -468,6 +537,8 @@ pkgs.testers.runNixOSTest {
           bashInteractive
           wayland-utils
           portalPython
+          guestBrowser
+          (guestLinkHandler "browser" "https" "guest-browser" false)
           fontconfig
           xdpyinfo
           postgresql
@@ -582,6 +653,9 @@ pkgs.testers.runNixOSTest {
           }
         ];
       };
+      programs.nook.sandboxes.links = linkGuest "guest" false;
+      programs.nook.sandboxes.linksbus = linkGuest "guest" true;
+      programs.nook.sandboxes.asklinks = linkGuest "ask" false;
       programs.nook.sandboxes.guest = guestChooser "guest" false;
       programs.nook.sandboxes.guestbus = guestChooser "guest" true;
       programs.nook.sandboxes.ask = guestChooser "ask" false;

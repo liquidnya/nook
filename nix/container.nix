@@ -16,6 +16,8 @@
   podman,
   portals,
   fileChooser,
+  openUri,
+  linkOpener,
   sandboxName,
   inheritAppearance,
   remountProcfs,
@@ -60,6 +62,7 @@ let
       "/run/current-system/sw/share"
     ];
   };
+  portalDialog = "${pkgs.callPackage ../portal-chooser { }}/bin/nk-portal-chooser";
   # Without a brokered host daemon, the container default (NIX_REMOTE=daemon
   # from NixOS container-config) points at a socket that does not exist. Use
   # Nix's dummy store instead: pure evaluation and Home Manager's activation
@@ -419,10 +422,10 @@ in
       DBUS_SESSION_BUS_ADDRESS = "unix:path=%t/bus";
       RUST_BACKTRACE = "1";
       NOOK_GUEST_CHOOSER = lib.mkIf (fileChooser != "host") "1";
-      NOOK_SANDBOX = lib.mkIf (fileChooser == "ask") sandboxName;
-      NOOK_ASK_CHOOSER =
-        lib.mkIf (fileChooser == "ask")
-          "${pkgs.callPackage ../portal-chooser { }}/bin/nk-portal-chooser";
+      NOOK_LINK_OPENER = lib.mkIf (openUri != "host") "${linkOpener}";
+      NOOK_SANDBOX = lib.mkIf (fileChooser == "ask" || openUri == "ask") sandboxName;
+      NOOK_ASK_CHOOSER = lib.mkIf (fileChooser == "ask") portalDialog;
+      NOOK_ASK_LINK = lib.mkIf (openUri == "ask") portalDialog;
     };
     serviceConfig = {
       ExecStart = "${launcher}/bin/nk --portal-bridge unix:path=/run/host/portal-bus";

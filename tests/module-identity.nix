@@ -149,14 +149,21 @@ let
       // extra;
     }).home-manager.users.alice.programs.nook.sandboxes.dev._container;
   portalTheme = appearanceGuest { };
-  chooserEnvironment =
-    fileChooser:
+  portalEnvironment =
+    portals:
     (appearanceGuest {
       portals = {
         enable = true;
-        inherit fileChooser;
-      };
+      }
+      // portals;
     }).systemd.user.services.sandbox-portals.environment;
+  chooserEnvironment = fileChooser: portalEnvironment { inherit fileChooser; };
+  portalDialog = "${pkgs.callPackage ../portal-chooser { }}/bin/nk-portal-chooser";
+  # Whether sandbox commands get the bus the portal bridge serves.
+  usesGuestBus =
+    portals:
+    lib.hasInfix ''export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"'' (portalHome portals)
+    .programs.nook.sandboxes.dev._entry.text;
   qtTheme = appearanceGuest {
     nixosModules = [
       {
@@ -218,10 +225,53 @@ assert portalMigration true;
 assert portalMigration false;
 assert !(chooserEnvironment "host" ? NOOK_ASK_CHOOSER);
 assert !(chooserEnvironment "guest" ? NOOK_ASK_CHOOSER);
-assert
-  (chooserEnvironment "ask").NOOK_ASK_CHOOSER
-  == "${pkgs.callPackage ../portal-chooser { }}/bin/nk-portal-chooser";
+assert (chooserEnvironment "ask").NOOK_ASK_CHOOSER == portalDialog;
 assert (chooserEnvironment "ask").NOOK_SANDBOX == "dev";
+# Links and files have separate modes. Host mode adds nothing for either.
+assert portalEnvironment { openUri = "host"; } == portalEnvironment { };
+assert lib.filter (lib.hasPrefix "NOOK_") (lib.attrNames (portalEnvironment { })) == [ ];
+assert
+  lib.filter (lib.hasPrefix "NOOK_") (
+    lib.attrNames (portalEnvironment {
+      openUri = "guest";
+    })
+  ) == [ "NOOK_LINK_OPENER" ];
+assert
+  removeAttrs (portalEnvironment { openUri = "ask"; }) [ "NOOK_LINK_OPENER" ] == portalEnvironment { }
+  // {
+    NOOK_ASK_LINK = portalDialog;
+    NOOK_SANDBOX = "dev";
+  };
+assert !(chooserEnvironment "ask" ? NOOK_LINK_OPENER);
+# Either one needs applications on the guest's bus.
+assert
+  map usesGuestBus [
+    { }
+    { enable = true; }
+    {
+      enable = false;
+      openUri = "ask";
+    }
+    {
+      enable = true;
+      openUri = "guest";
+    }
+    {
+      enable = true;
+      openUri = "ask";
+    }
+    {
+      enable = true;
+      fileChooser = "guest";
+    }
+  ] == [
+    false
+    false
+    false
+    true
+    true
+    true
+  ];
 # A definition is reported once, with its own file, however many sandboxes
 # inherit it.
 assert sharedPortalWarnings { } == [ (portalWarning sharedFile "true" "dev") ];

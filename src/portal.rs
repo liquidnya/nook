@@ -272,8 +272,11 @@ pub fn bridge(address: &str, appearance_only: bool) -> Result<i32> {
         &["type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged'".into()],
     )?;
     let mut peers = HashMap::<String, Peer>::new();
-    let mut chooser = (!appearance_only && std::env::var_os("NOOK_GUEST_CHOOSER").is_some())
-        .then(chooser::Chooser::default);
+    let mut chooser = if appearance_only {
+        None
+    } else {
+        chooser::Chooser::from_env()
+    };
     loop {
         local
             .read_write(Some(Duration::from_millis(20)))

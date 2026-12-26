@@ -1,11 +1,17 @@
 use std::{cell::Cell, env, rc::Rc};
 
-use gtk4::{Button, EventControllerKey, Label, Orientation, Window, gdk, glib, prelude::*};
+use gtk4::{Button, EventControllerKey, Label, Orientation, Window, gdk, glib, pango, prelude::*};
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [sandbox, operation, initial] = args.as_slice() else {
-        return Err("expected sandbox, operation and initial choice".into());
+    // Only the "link" operation has a link, and a guest application unless
+    // the guest has none that can open it.
+    let (sandbox, operation, initial, link) = match args.as_slice() {
+        [sandbox, operation, initial] => (sandbox, operation, initial, None),
+        [sandbox, operation, initial, link, application] => {
+            (sandbox, operation, initial, Some((link, application)))
+        }
+        _ => return Err("expected sandbox, operation and initial choice".into()),
     };
     let action = match operation.as_str() {
         "open" => "open a file",
@@ -14,6 +20,7 @@ fn main() -> Result<(), String> {
         "save" => "save a file",
         "files" => "open files",
         "save-files" => "save files",
+        "link" if link.is_some() => "open this link",
         _ => return Err(format!("unknown operation {operation}")),
     };
     if !matches!(initial.as_str(), "guest" | "host") {
@@ -29,6 +36,23 @@ fn main() -> Result<(), String> {
     content.append(&Label::new(Some(&format!(
         "Where do you want to {action}?"
     ))));
+    if let Some((link, _)) = link {
+        let label = Label::new(Some(link));
+        label.set_wrap(true);
+        label.set_wrap_mode(pango::WrapMode::Char);
+        label.set_max_width_chars(60);
+        // A hyphen at a line break would look like part of the link.
+        let attributes = pango::AttrList::new();
+        attributes.insert(pango::AttrInt::new_insert_hyphens(false));
+        label.set_attributes(Some(&attributes));
+        content.append(&label);
+    }
+    let guest = match link {
+        Some((_, application)) if !application.is_empty() => {
+            format!("Guest ({sandbox}, {application})")
+        }
+        _ => format!("Guest ({sandbox})"),
+    };
     let buttons = gtk4::Box::new(Orientation::Horizontal, 8);
     buttons.set_homogeneous(true);
     content.append(&buttons);
@@ -41,11 +65,14 @@ fn main() -> Result<(), String> {
     let main_loop = glib::MainLoop::new(None, false);
     let choice = Rc::new(Cell::new("cancel"));
     for (value, label) in [
-        ("guest", format!("Guest ({sandbox})")),
+        ("guest", guest),
         ("host", "Host".into()),
         ("cancel", "Cancel".into()),
     ] {
         let button = Button::with_label(&label);
+        if value == "guest" && matches!(link, Some((_, application)) if application.is_empty()) {
+            button.set_sensitive(false);
+        }
         buttons.append(&button);
         if value == initial {
             button.grab_focus();

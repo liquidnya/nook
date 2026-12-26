@@ -113,6 +113,8 @@
               ''
                 python3 ${./tests/portal-routing.py} nk
                 python3 ${./tests/portal-routing.py} --ask nk
+                python3 ${./tests/portal-routing.py} --links guest nk
+                python3 ${./tests/portal-routing.py} --links ask nk
                 touch "$out"
               '';
           module-identity = import ./tests/module-identity.nix {

@@ -463,6 +463,19 @@ let
             };
         };
 
+      # The bridge answers these requests itself, and only on the private bus.
+      # A host session bus would take applications past it.
+      guestPortals =
+        cfg.portals.enable && (cfg.portals.fileChooser != "host" || cfg.portals.openUri != "host");
+      linkOpener = import ./link-opener.nix {
+        inherit
+          pkgs
+          name
+          entry
+          applicationScope
+          ;
+      };
+
       activation = pkgs.writeShellScript "sandbox-activate-${name}" ''
         set -eu
         export XDG_RUNTIME_DIR=/run/user/$EUID
@@ -540,7 +553,7 @@ let
         unset DBUS_SYSTEM_BUS_ADDRESS DISPLAY XAUTHORITY
         ${lib.optionalString cfg.startX "export DISPLAY=:0"}
         ${
-          if cfg.portals.enable && cfg.portals.fileChooser != "host" then
+          if guestPortals then
             ''export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"''
           else
             lib.optionalString cfg.hostSessionBus "export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/host/session-bus"
@@ -723,7 +736,8 @@ let
               dnsSearch
               ;
             portals = cfg.portals.enable;
-            fileChooser = cfg.portals.fileChooser;
+            inherit (cfg.portals) fileChooser openUri;
+            inherit linkOpener;
             sandboxName = name;
             devicePatterns =
               cfg.devicePatterns ++ lib.optional (lib.elem "hidraw" ruleSubsystems) devicePaths.hidraw;
@@ -1147,6 +1161,26 @@ let
                   Cancelling a dialog ends the request.
                 '';
               };
+              options.openUri = lib.mkOption {
+                type = types.enum [
+                  "host"
+                  "guest"
+                  "ask"
+                ];
+                default = "host";
+                description = ''
+                  With portals enabled, open links in the host's applications
+                  or in the guest's default application for their scheme. In
+                  ask mode a dialog shows each link and offers Guest, Host and
+                  Cancel. It remembers the last explicit choice for this
+                  instance's session, separately from fileChooser. Guest and
+                  ask modes use the guest session bus even with hostSessionBus
+                  enabled. If the guest has no application for a link or it
+                  can't be started, the link opens on the host and the reason
+                  is logged like fileChooser's. Local files and directories
+                  opened through the portal always go to the host.
+                '';
+              };
               options.enable = lib.mkOption {
                 type = types.bool;
                 default = false;
@@ -1329,6 +1363,11 @@ let
           readOnly = true;
           internal = true;
         };
+        _entry = lib.mkOption {
+          type = types.package;
+          readOnly = true;
+          internal = true;
+        };
         _desktopLauncher = lib.mkOption {
           type = types.package;
           readOnly = true;
@@ -1364,6 +1403,7 @@ let
         _container = container;
         _appData = appData;
         _applicationScope = applicationScope;
+        _entry = entry;
         _desktopLauncher = desktopLauncher;
         _guestApplications = "${stateRoot}/instances/main/home/.local/share/applications";
       };

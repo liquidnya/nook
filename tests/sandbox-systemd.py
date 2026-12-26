@@ -696,6 +696,87 @@ try:
             f"launch {profile} -- timeout 60 python3 {GUEST_CLIENT} {profile} {PORTAL_CLIENT}"
         )
         cli(f"stop {profile}")
+    for profile in ("links", "linksbus"):
+        links = "https://example.invalid/a?b=1&c=%20#d", "mailto:token@example.invalid?subject=x"
+        opened = cli(
+            f"launch {profile} -- bash -euc "
+            + shlex.quote(f"""
+                count() {{ for _ in $(seq 200); do [ "$(wc -l < "$1")" -ge "$2" ] && return; sleep 0.1; done; exit 1; }}
+                touch ~/links ~/loops
+                xdg-open '{links[0]}' >&2
+                count ~/links 1
+                gdbus call --session --dest org.freedesktop.portal.Desktop \
+                    --object-path /org/freedesktop/portal/desktop \
+                    --method org.freedesktop.portal.OpenURI.OpenURI \
+                    "" '{links[1]}' "{{'activation_token': <'test-token'>}}" >&2
+                count ~/links 2
+                cat ~/links
+                # The applications run in scopes of their own.
+                systemctl --user restart sandbox-portals.service
+                for pid in $(pgrep -f "^sleep infinity"); do
+                    grep -E '/app[.]slice/.*[.]scope$' "/proc/$pid/cgroup" | wc -l
+                done
+                xdg-open hostonly:{profile} >&2
+                xdg-open broken:{profile} >&2
+                xdg-open loop:{profile} >&2
+                count ~/loops 10
+            """)
+        )
+        bus = "unix:path=/run/user/1000/bus"
+        assert opened.splitlines() == [
+            f"{links[0]}|{bus}|unset",
+            f"{links[1]}|{bus}|test-token",
+            "1",
+            "1",
+        ], opened
+        for scheme in ("hostonly", "broken", "loop"):
+            machine.wait_until_succeeds(
+                as_owner(f"grep -Fx {scheme}:{profile} ~/portal-uris"), timeout=60
+            )
+        broken, *logged = sorted(
+            cli(
+                f"launch {profile} --join -- bash -ec 'wc -l < ~/loops; cat ~/.local/state/nook/portals.log'"
+            ).splitlines()
+        )
+        assert broken.endswith(
+            "/guest-broken.desktop: launch failed: exit status: 1, trying host"
+        ), broken
+        assert logged == [
+            "10",
+            "loop link: the same link came back 10 times",
+            "no guest application for hostonly links",
+        ], logged
+        cli(f"stop {profile}")
+    asked = cli(
+        "launch asklinks -- bash -euc "
+        + shlex.quote("""
+            asked=0
+            for answer in host cancel guest; do
+                asked=$((asked + 1))
+                echo "$answer" > ~/answer
+                xdg-open "https://example.invalid/ask-$answer" >&2
+                until [ "$(wc -l < ~/prompts)" -ge "$asked" ]; do sleep 0.1; done
+                sleep 1
+            done
+            until [ -e ~/links ]; do sleep 0.1; done
+            cat ~/prompts
+            cut -d '|' -f 1 ~/links
+        """)
+    )
+    assert asked.splitlines() == [
+        "asklinks|link|guest|https://example.invalid/ask-host|Guest browser",
+        "asklinks|link|host|https://example.invalid/ask-cancel|Guest browser",
+        "asklinks|link|host|https://example.invalid/ask-guest|Guest browser",
+        "https://example.invalid/ask-guest",
+    ], asked
+    machine.wait_until_succeeds(
+        as_owner("grep -Fx https://example.invalid/ask-host ~/portal-uris"), timeout=60
+    )
+    cli("stop asklinks")
+    # The other links never reached the host.
+    machine.fail(
+        as_owner("grep -E 'example.invalid/(a[?]|ask-cancel|ask-guest)' ~/portal-uris")
+    )
     cli(
         "launch no-portals -- bash -ec 'test ! -e /run/host/portal-bus; test ! -e /run/host/doc; ! systemctl --user is-active --quiet sandbox-portals.service; ! dbus-send --session --print-reply --dest=org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.DBus.Peer.Ping'"
     )
@@ -1484,6 +1565,11 @@ for desktop_id, query in [
         tr '\\0' '\\n' < "/proc/$pid/environ" | grep -x NOOK_GUEST_CHOOSER=1
     """
     inside(f"! ({bridge_mode})")
+    # Host mode ignores the guest's own browser.
+    inside("xdg-open https://example.invalid/before-switch; test ! -e ~/links")
+    machine.wait_until_succeeds(
+        as_owner("grep -Fx https://example.invalid/before-switch ~/portal-uris"), timeout=60
+    )
     assert "\t" in machine.succeed(f"cat {old_profile}/profile").split("activation\t", 1)[1]
     assert "\t" in machine.succeed(f"cat {old_profile}/profile").split("system\t", 1)[1]
     machine.succeed(f"{UPDATED_SYSTEM}/bin/switch-to-configuration test", timeout=120)
@@ -1533,8 +1619,13 @@ for desktop_id, query in [
     ).strip() == new_system
     assert inside("printf '%s' \"$NOOK_TEST_REVISION\"").strip() == "updated"
     assert inside("cat ~/reload-version").strip() == "updated"
-    # A changed file chooser reaches the running portal bridge.
+    # Changed file chooser and link modes reach the running portal bridge.
     inside(bridge_mode)
+    inside("""
+        xdg-open https://example.invalid/after-switch
+        for _ in $(seq 200); do [ -e ~/links ] && break; sleep 0.1; done
+        grep -F 'https://example.invalid/after-switch|' ~/links
+    """)
     inside("test ! -e ~/orphan-check && test ! -L ~/orphan-check")
     assert inside("hello").strip() == "Hello, world!"
     new_shell = next(
